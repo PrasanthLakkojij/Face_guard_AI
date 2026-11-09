@@ -25,8 +25,10 @@ class GuardService : LifecycleService() {
     private var desired = false
     private var bound = false
     private var binding = false
-    @Volatile private var lastCheck = 0L
-    @Volatile private var interval = 1000L
+    @Volatile private var checkSeq = 0
+    @Volatile private var lastCheckStartMs = 0L
+    @Volatile private var isChecking = false
+    private val checkIntervalMs = 3000L
     private var owners: List<FloatArray> = emptyList()
 
     private val screenOffReceiver = object : android.content.BroadcastReceiver() {
@@ -90,13 +92,18 @@ class GuardService : LifecycleService() {
 
     /** on=true binds the front camera and starts checking; on=false releases it. */
     fun applyChecking(on: Boolean) {
-        desired = on
-        reconcile()
+        if (desired != on) {
+            desired = on
+            if (on) {
+                lastCheckStartMs = 0L // immediate check on new session
+            }
+            reconcile()
+        }
     }
 
     private fun reconcile() {
         if (binding) return
-        if (desired == bound) { if (desired) lastCheck = 0; return }
+        if (desired == bound) return
         binding = true
         val fut = ProcessCameraProvider.getInstance(this)
         fut.addListener({
@@ -123,20 +130,31 @@ class GuardService : LifecycleService() {
     private fun bindAnalysis(p: ProcessCameraProvider) {
         p.unbindAll()
         owners = Prefs.owners
-        lastCheck = 0
-        interval = 1000L
+        lastCheckStartMs = 0L
+        isChecking = false
         val an = ImageAnalysis.Builder()
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
         an.setAnalyzer(exec) { img ->
-            val t = SystemClock.elapsedRealtime()
-            if (t - lastCheck >= interval) {
-                lastCheck = t
-                val analysis = try {
-                    FaceEngine.get(this).analyzeLargestFace(img.toUprightBitmap())
-                } catch (x: Exception) {
-                    Log.e("FG", "analyzeLargestFace failed", x)
-                    null
-                }
+            val now = SystemClock.elapsedRealtime()
+            if (!desired || isChecking || (now - lastCheckStartMs < checkIntervalMs && lastCheckStartMs != 0L)) {
+                img.close()
+                return@setAnalyzer
+            }
+
+            isChecking = true
+            val seq = ++checkSeq
+            val startMs = SystemClock.elapsedRealtime()
+            lastCheckStartMs = startMs
+
+            try {
+                val bmp = img.toUprightBitmap()
+                val analysis = FaceEngine.get(this).analyzeLargestFace(bmp)
+                val detectMs = analysis?.detectMs ?: 0L
+                val embedMs = analysis?.embedMs ?: 0L
+                val totalMs = SystemClock.elapsedRealtime() - startMs
+
+                Log.d("FG", "check seq=$seq startMs=$startMs detectMs=$detectMs embedMs=$embedMs totalMs=$totalMs")
+
                 val (v, score) = when {
                     analysis == null || analysis.embedding == null -> Pair(Verdict.NO_FACE, 0f)
                     analysis.eyesClosed -> Pair(Verdict.EYES_CLOSED, 0f)
@@ -146,10 +164,13 @@ class GuardService : LifecycleService() {
                         else Pair(Verdict.STRANGER, bestScore)
                     }
                 }
-                interval = if (v == Verdict.USER) 3000L else 1000L
                 Guard.onVerdict(v, score)
+            } catch (x: Exception) {
+                Log.e("FG", "check seq=$seq failed", x)
+            } finally {
+                isChecking = false
+                img.close()
             }
-            img.close()
         }
         try {
             p.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, an)

@@ -9,6 +9,7 @@ import android.graphics.PointF
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.os.SystemClock
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
@@ -44,7 +45,9 @@ class FaceEngine private constructor(ctx: Context) {
 
     data class FaceAnalysis(
         val embedding: FloatArray?,
-        val eyesClosed: Boolean
+        val eyesClosed: Boolean,
+        val detectMs: Long = 0L,
+        val embedMs: Long = 0L
     )
 
     /**
@@ -52,9 +55,12 @@ class FaceEngine private constructor(ctx: Context) {
      * Evaluates face landmarks, eyes-open classification, and 512-d ArcFace embedding.
      */
     fun analyzeLargestFace(bitmap: Bitmap): FaceAnalysis? {
+        val t0 = SystemClock.elapsedRealtime()
         val faces = Tasks.await(detector.process(InputImage.fromBitmap(bitmap, 0)))
+        val detectMs = SystemClock.elapsedRealtime() - t0
+
         val f = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
-            ?: return null
+            ?: return FaceAnalysis(embedding = null, eyesClosed = false, detectMs = detectMs, embedMs = 0L)
 
         val leftOpen = f.leftEyeOpenProbability
         val rightOpen = f.rightEyeOpenProbability
@@ -68,13 +74,15 @@ class FaceEngine private constructor(ctx: Context) {
 
         val a = f.getLandmark(FaceLandmark.LEFT_EYE)?.position
         val b = f.getLandmark(FaceLandmark.RIGHT_EYE)?.position
+        val t1 = SystemClock.elapsedRealtime()
         val emb = if (a != null && b != null) {
             embed(align(bitmap, a, b))
         } else {
             null
         }
+        val embedMs = SystemClock.elapsedRealtime() - t1
 
-        return FaceAnalysis(embedding = emb, eyesClosed = eyesClosed)
+        return FaceAnalysis(embedding = emb, eyesClosed = eyesClosed, detectMs = detectMs, embedMs = embedMs)
     }
 
     /**
