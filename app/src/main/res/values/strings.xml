@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">FaceGuard</string>
+    <!--
+        Shown in Android Settings → Accessibility → FaceGuard.
+        Must honestly describe what the service does.
+    -->
+    <string name="accessibility_desc">FaceGuard detects which app is open so it can lock the apps you selected until your face is verified. It does not read screen content.</string>
+</resources>

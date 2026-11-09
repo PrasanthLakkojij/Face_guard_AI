@@ -1,0 +1,2 @@
+﻿    topResumedActivity=ActivityRecord{b339f53 u0 com.JindoBlu.TwoPlayerGamesChallenge/com.unity3d.player.UnityPlayerActivity t4430}
+  mCurrentFocus=Window{5636596 u0 NotificationShade}
