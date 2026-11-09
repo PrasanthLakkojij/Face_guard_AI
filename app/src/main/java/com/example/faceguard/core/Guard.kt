@@ -12,11 +12,13 @@ enum class Verdict { USER, STRANGER, NO_FACE, EYES_CLOSED }
 
 object Guard {
     private const val VERIFY_MS = 10_000L
+    private const val POST_KEY_GRACE_MS = 0L
     private val main = Handler(Looper.getMainLooper())
     @Volatile var overlay: LockOverlay? = null
     @Volatile var currentPkg: String? = null
     private var verifiedUntil = 0L
     private var keyUnlocked = false
+    private var keyUnlockedAt = 0L
     private var eyesClosed = 0
     private fun now() = SystemClock.elapsedRealtime()
 
@@ -25,7 +27,7 @@ object Guard {
         val prot = Prefs.securityOn && pkg in Prefs.protectedPkgs
         Log.d("FG", "decision pkg=$pkg protected=$prot on=${Prefs.securityOn} cur=$currentPkg svc=${GuardService.instance != null}")
         if (!prot) { leave(); return }
-        if (pkg != currentPkg) { currentPkg = pkg; verifiedUntil = 0; keyUnlocked = false; eyesClosed = 0 }
+        if (pkg != currentPkg) { currentPkg = pkg; verifiedUntil = 0; keyUnlocked = false; keyUnlockedAt = 0L; eyesClosed = 0 }
         if (GuardService.instance == null) {
             // FAIL CLOSED. Android 15 will not let us start the camera service from here.
             Log.e("FG", "service_not_running -> showing PAUSED lock")
@@ -49,15 +51,42 @@ object Guard {
 
     fun leave() {
         if (currentPkg != null) Log.d("FG", "left $currentPkg")
-        currentPkg = null; verifiedUntil = 0; keyUnlocked = false; eyesClosed = 0
+        currentPkg = null; verifiedUntil = 0; keyUnlocked = false; keyUnlockedAt = 0L; eyesClosed = 0
         hide("left"); CameraGate.request(false)
     }
 
     fun onVerdict(v: Verdict, score: Float = 0f) {
         main.post {
             if (currentPkg == null || !Prefs.securityOn) return@post
-            Log.d("FG", "verdict $v score=$score")
-            if (keyUnlocked) return@post
+            Log.d("FG", "verdict $v score=$score keyUnlocked=$keyUnlocked")
+            if (keyUnlocked) {
+                if (POST_KEY_GRACE_MS > 0L && now() - keyUnlockedAt < POST_KEY_GRACE_MS) {
+                    return@post
+                }
+                when (v) {
+                    Verdict.USER -> {
+                        eyesClosed = 0
+                    }
+                    Verdict.STRANGER -> {
+                        keyUnlocked = false
+                        eyesClosed = 0
+                        verifiedUntil = 0
+                        show("ACCESS DENIED")
+                    }
+                    Verdict.EYES_CLOSED -> {
+                        if (++eyesClosed >= 2) {
+                            keyUnlocked = false
+                            verifiedUntil = 0
+                            show("EYES CLOSED")
+                        }
+                    }
+                    Verdict.NO_FACE -> {
+                        eyesClosed = 0
+                    }
+                }
+                return@post
+            }
+
             when (v) {
                 Verdict.USER -> { eyesClosed = 0; verifiedUntil = now() + VERIFY_MS; hide("user") }
                 Verdict.STRANGER -> { eyesClosed = 0; verifiedUntil = 0; show("ACCESS DENIED") }
@@ -70,7 +99,13 @@ object Guard {
     /** Compatibility adapter for GuardService legacy caller */
     fun onFaceResult(v: Verdict) = onVerdict(v, 0f)
 
-    fun keyUnlock() { keyUnlocked = true; Log.d("FG", "key_unlock pkg=$currentPkg"); hide("key") }
+    fun keyUnlock() {
+        keyUnlocked = true
+        keyUnlockedAt = now()
+        Log.d("FG", "key_unlock pkg=$currentPkg")
+        hide("key")
+        CameraGate.request(true)
+    }
     fun pinUnlock() = keyUnlock()
 
     fun show(msg: String) { Log.d("FG", "lock_show $msg"); overlay?.show(msg) }
