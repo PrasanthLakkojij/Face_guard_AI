@@ -1,7 +1,7 @@
 package com.example.faceguard.ui
 
 import android.content.Context
-import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,44 +36,55 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
-import com.example.faceguard.core.Prefs
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 
-data class AppItem(val pkg: String, val label: String, val icon: ImageBitmap?)
-
-private fun loadApps(ctx: Context): List<AppItem> {
-    val pm = ctx.packageManager
-    val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    return pm.queryIntentActivities(i, 0)
-        .map { ri ->
-            AppItem(
-                ri.activityInfo.packageName,
-                ri.loadLabel(pm).toString(),
-                try { ri.loadIcon(pm).toBitmap(72, 72).asImageBitmap() } catch (e: Exception) { null }
-            )
+@Composable
+private fun AppIconView(pkg: String, pm: PackageManager, modifier: Modifier = Modifier) {
+    var icon by remember(pkg) { mutableStateOf(AppListCache.getIcon(pkg)) }
+    LaunchedEffect(pkg) {
+        if (icon == null) {
+            icon = AppListCache.loadIcon(pm, pkg)
         }
-        .filter { it.pkg != ctx.packageName }
-        .distinctBy { it.pkg }
-        .sortedBy { it.label.lowercase() }
+    }
+    if (icon != null) {
+        Image(
+            bitmap = icon!!,
+            contentDescription = null,
+            modifier = modifier
+        )
+    } else {
+        Box(
+            modifier = modifier.background(Color(0xFF1B2436), RoundedCornerShape(8.dp))
+        )
+    }
 }
 
 @Composable
 fun AppsScreen() {
     val ctx = LocalContext.current
-    var apps by remember { mutableStateOf<List<AppItem>?>(null) }
-    var sel by remember { mutableStateOf(Prefs.protectedPkgs) }
+    val pm = ctx.packageManager
+    var apps by remember { mutableStateOf(AppListCache.cachedApps) }
+    var sel by remember { mutableStateOf(AppListCache.getProtectedPkgs()) }
     var query by remember { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
+
+    LaunchedEffect(query) {
+        if (query.isEmpty()) {
+            debouncedQuery = ""
+        } else {
+            delay(150L)
+            debouncedQuery = query
+        }
+    }
 
     LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.Default) { loadApps(ctx) }
+        if (apps == null) {
+            apps = AppListCache.getOrLoadApps(ctx)
+        }
     }
 
     Column(
@@ -142,7 +153,10 @@ fun AppsScreen() {
                 }
             }
             else -> {
-                val filtered = list.filter { it.label.contains(query, ignoreCase = true) }
+                val filtered = remember(list, debouncedQuery) {
+                    if (debouncedQuery.isEmpty()) list
+                    else list.filter { it.label.contains(debouncedQuery, ignoreCase = true) }
+                }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()
@@ -163,21 +177,13 @@ fun AppsScreen() {
                                     .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (item.icon != null) {
-                                    Image(
-                                        bitmap = item.icon,
-                                        contentDescription = item.label,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .background(Color(0xFF1B2436), RoundedCornerShape(8.dp))
-                                    )
-                                }
+                                AppIconView(
+                                    pkg = item.pkg,
+                                    pm = pm,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
 
                                 Column(
                                     modifier = Modifier
@@ -200,8 +206,9 @@ fun AppsScreen() {
                                 Switch(
                                     checked = isSelected,
                                     onCheckedChange = { checked ->
-                                        sel = if (checked) sel + item.pkg else sel - item.pkg
-                                        Prefs.protectedPkgs = sel
+                                        val newSel = if (checked) sel + item.pkg else sel - item.pkg
+                                        sel = newSel
+                                        AppListCache.setProtectedPkgs(newSel)
                                     },
                                     colors = SwitchDefaults.colors(
                                         checkedThumbColor = Color.Black,
