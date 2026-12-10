@@ -1,6 +1,11 @@
 # FaceGuard — On-Device AI Face App Locker
 
-**FaceGuard (PB Face AI)** is an Android privacy & app-locking application that protects selected apps using **on-device facial recognition** (ML Kit Face Detection + MobileFaceNet ONNX embeddings) with a **3-second continuous verification loop**, **eyes-closed liveness check**, and **isolated PIN/Pattern fallback locks**.
+> **Imagine you're using your phone and a friend asks to borrow it—and they already know your PIN or password. What do you do?**  
+> Or maybe your phone (like stock Android / **Moto G34 5G**) doesn't even come with a built-in App Lock.
+>
+> **FaceGuard (PB Face AI)** gives you **virtual vision protection**: it doesn't just lock once—it scans your face **every 3 seconds** while you're inside protected apps. Even if someone knows your fallback PIN, the moment your face leaves and theirs appears, FaceGuard locks them out immediately.
+
+**FaceGuard** is a 100% on-device Android privacy & app-locking application powered by **ML Kit Face Detection** and **MobileFaceNet ONNX embeddings**, featuring a **3-second continuous verification loop**, **eyes-closed liveness check**, and **isolated PIN/Pattern fallback locks**.
 
 ---
 
@@ -78,3 +83,18 @@ Open in **Android Studio** and click **Run ▶**, or build & install via Gradle 
 # macOS / Linux
 ./gradlew installDebug
 ```
+
+---
+
+## 🤝 Contributing (PRs Welcome!)
+
+Contributions, bug reports, UI improvements, and feature **Pull Requests (PRs)** are always welcome!
+
+1. **Fork** the repository
+2. Create your feature branch (`git checkout -b feature/your-feature`)
+3. Commit your changes (`git commit -m "Add your feature"`)
+4. Push to your branch (`git push origin feature/your-feature`)
+5. Open a **Pull Request** on GitHub
+
+If you find a bug or have an idea (e.g., new device compatibility or performance tweaks), feel free to open an **Issue**!
+
