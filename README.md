@@ -68,6 +68,15 @@ You do **not** need Android Studio to install FaceGuard on an Android phone.
 
 ---
 
+## 🧠 Standalone Python ML Prototype
+
+Want to test or study the core face-matching algorithm on your PC without Android? Check out [`ml_prototype/`](ml_prototype/README.md):
+
+- Runs standalone **InsightFace (`buffalo_l`)** + **OpenCV** webcam verification every **3 seconds** using L2-normalized 512-d cosine similarity (`score > 0.5`).
+- Place your own reference face photos in `ml_prototype/owner_faces/` and run `python ml_prototype/face_verify_standalone.py`.
+
+---
+
 ## 🛠️ Build from Source (For Developers)
 
 ```bash

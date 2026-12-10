@@ -1,0 +1,5 @@
+owner_faces/*.jpg
+owner_faces/*.jpeg
+owner_faces/*.png
+__pycache__/
+*.pyc
