@@ -14,7 +14,7 @@
 You do **not** need Android Studio to install FaceGuard on an Android phone.
 
 ### 1. Download the APK
-- Open the **[FaceGuard v1.0 Release](https://github.com/PrasanthLakkojij/Face_guard_AI/releases/tag/v1.0)** on your Android phone.
+- Open the **[Latest FaceGuard Release](https://github.com/PrasanthLakkojij/Face_guard_AI/releases/latest)** on your Android phone.
 - Under **Assets**, tap **`app-debug.apk`** to download it.
 
 ### 2. Install on Android
@@ -27,9 +27,10 @@ You do **not** need Android Studio to install FaceGuard on an Android phone.
 
 ## ⚙️ First-Time Setup on Your Phone
 
-1. **Create Your Two Independent Locks:**
-   - **Step 1 — App Lock:** Create and confirm the Pattern or PIN used to open FaceGuard itself.
-   - **Step 2 — Protected Apps Lock:** Create and confirm a separate fallback PIN/Pattern used to unlock protected apps when the camera cannot see your face.
+1. **Create Your Two Independent Locks & Secret Question (3-Step Setup):**
+   - **Step 1 — FaceGuard App Lock:** Create and confirm the Pattern or PIN used to open FaceGuard itself.
+   - **Step 2 — Protected Apps Lock:** Create and confirm a separate backup PIN/Pattern used to unlock protected apps when the camera cannot see your face.
+   - **Step 3 — Secret Recovery Question:** Choose a memorable security question (or write your own) and answer so you can reset a forgotten PIN/Pattern anytime.
 2. **Grant Required Permissions:**
    - **Camera** & **Notifications** permissions when prompted.
    - **Accessibility Service (`FaceGuard`)** in Android Settings → Accessibility.
@@ -61,7 +62,9 @@ You do **not** need Android Studio to install FaceGuard on an Android phone.
 - **3.0s Continuous Protection Loop:** Actively verifies the user in front of the camera every 3 seconds, even after unlocking with a fallback PIN/Pattern.
 - **Instant Stranger & Liveness Lock:** Immediately locks on unrecognized faces (`ACCESS DENIED`) or 2 consecutive eyes-closed frames (`EYES CLOSED`).
 - **Fail-Closed Architecture:** If Android stops the camera foreground service, FaceGuard still blocks protected apps with a `PROTECTION PAUSED` overlay and a one-tap resume button.
-- **Credential Isolation & Encrypted Storage:** Separate salted SHA-256 hashes for the FaceGuard entrance lock and protected-apps fallback lock stored in `EncryptedSharedPreferences` (AES-256-GCM) with `android:allowBackup="false"`.
+- **3D Floating Glassmorphic Lock UI & Smooth Pattern Pad:** Parallax 3D perspective grid and floating holographic orbs, tactile circular PIN keypad with shake-on-error, and custom `PatternLockView` (collinear dot auto-connect, jelly-wave accept, and haptic buzz reject).
+- **Secret Question Recovery & Simple 3-Step Change Lock:** Forgot your App Lock or Protected Apps PIN/Pattern? Reset it directly from the lock screen using your encrypted Security Question, or update locks in 3 clear steps.
+- **Credential Isolation & Encrypted Storage:** Separate salted SHA-256 hashes for the FaceGuard entrance lock, protected-apps backup lock, and recovery answer stored in `EncryptedSharedPreferences` (AES-256-GCM) with `android:allowBackup="false"`.
 
 ---
 

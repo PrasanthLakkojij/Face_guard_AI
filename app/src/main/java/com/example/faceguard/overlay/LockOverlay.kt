@@ -1,20 +1,17 @@
 package com.example.faceguard.overlay
 
 import android.accessibilityservice.AccessibilityService
+import android.animation.ObjectAnimator
 import android.content.Context
 import android.content.Intent
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.PointF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.Log
 import android.view.Gravity
-import android.view.MotionEvent
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -27,6 +24,8 @@ import com.example.faceguard.MainActivity
 import com.example.faceguard.R
 import com.example.faceguard.core.Guard
 import com.example.faceguard.core.Prefs
+import com.example.faceguard.ui.Floating3DBackgroundView
+import com.example.faceguard.ui.PatternLockView
 
 class LockOverlay(private val svc: AccessibilityService) {
     private val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -34,17 +33,26 @@ class LockOverlay(private val svc: AccessibilityService) {
     private var msgView: TextView? = null
     private var resumeBtn: Button? = null
     private var pinView: TextView? = null
-    private var patternLockView: PatternView? = null
+    private var pinDotsRow: LinearLayout? = null
+    private val dotViews = ArrayList<View>()
+    private var patternLockView: PatternLockView? = null
     private var keypadLayout: LinearLayout? = null
     private var toggleBtn: Button? = null
     private var isKeypadMode = true
     private var pin = ""
+    private var unlockPending = false
+    private val unlockRunnable = Runnable {
+        unlockPending = false
+        Guard.pinUnlock()
+    }
 
     fun show(message: String, showResume: Boolean = false) {
         if (root == null) build()
         msgView?.text = message
-        if (message == "ACCESS DENIED" || message.contains("DENIED", ignoreCase = true) || message.contains("PAUSED", ignoreCase = true)) {
-            msgView?.setTextColor(Color.parseColor("#FF3B30"))
+        if (message == "ACCESS DENIED" || message.contains("DENIED", ignoreCase = true) ||
+            message.contains("PAUSED", ignoreCase = true) || message.contains("EYES CLOSED", ignoreCase = true)
+        ) {
+            msgView?.setTextColor(Color.parseColor("#FF4D4F"))
         } else {
             msgView?.setTextColor(Color.parseColor("#00E5FF"))
         }
@@ -53,6 +61,7 @@ class LockOverlay(private val svc: AccessibilityService) {
 
     fun hide() {
         root?.let {
+            it.removeCallbacks(unlockRunnable)
             try {
                 wm.removeView(it)
             } catch (e: Exception) {
@@ -61,7 +70,12 @@ class LockOverlay(private val svc: AccessibilityService) {
         }
         root = null
         pin = ""
-        isKeypadMode = true
+        unlockPending = false
+        dotViews.clear()
+        pinDotsRow = null
+        patternLockView = null
+        keypadLayout = null
+        isKeypadMode = !Prefs.pinIsPattern
     }
 
     private fun dp(v: Int) = (v * svc.resources.displayMetrics.density).toInt()
@@ -74,20 +88,38 @@ class LockOverlay(private val svc: AccessibilityService) {
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
-    private fun makePillDrawable(bgColor: Int, strokeColor: Int = Color.TRANSPARENT, radiusDp: Int = 20): GradientDrawable {
+    private fun makePillDrawable(
+        bgColor: Int,
+        strokeColor: Int = Color.TRANSPARENT,
+        radiusDp: Int = 20,
+        strokeWidthDp: Int = 1
+    ): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(bgColor)
             if (strokeColor != Color.TRANSPARENT) {
-                setStroke(dp(1), strokeColor)
+                setStroke(dp(strokeWidthDp), strokeColor)
             }
         }
     }
 
-    private fun makeKeyDrawable(): StateListDrawable {
-        val normal = makePillDrawable(Color.parseColor("#141923"), Color.parseColor("#00E5FF33"), 24)
-        val pressed = makePillDrawable(Color.parseColor("#00E5FF44"), Color.parseColor("#00E5FF"), 24)
+    private fun makeCircleKeyDrawable(isPrimary: Boolean = false): StateListDrawable {
+        val normalBg = if (isPrimary) Color.parseColor("#3300E5FF") else Color.parseColor("#99121C30")
+        val normalStroke = if (isPrimary) Color.parseColor("#CC00E5FF") else Color.parseColor("#4400E5FF")
+        val pressedBg = Color.parseColor("#5500E5FF")
+        val pressedStroke = Color.parseColor("#FF00E5FF")
+
+        val normal = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(normalBg)
+            setStroke(dp(1), normalStroke)
+        }
+        val pressed = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(pressedBg)
+            setStroke(dp(2), pressedStroke)
+        }
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
             addState(intArrayOf(), normal)
@@ -95,27 +127,29 @@ class LockOverlay(private val svc: AccessibilityService) {
     }
 
     private fun build() {
-        // High-tech Cyber "ACCESS DENIED" graphic image header
+        isKeypadMode = !Prefs.pinIsPattern
+        unlockPending = false
+
         val bannerImg = ImageView(svc).apply {
             setImageResource(R.drawable.access_denied)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
         }
 
-        val msg = tv("ACCESS DENIED · FACE UNVERIFIED", 15f, Color.parseColor("#FF3B30"), bold = true).also {
+        val msg = tv("ACCESS DENIED · FACE UNVERIFIED", 14f, Color.parseColor("#FF4D4F"), bold = true).also {
             msgView = it
-            it.setPadding(0, dp(10), 0, dp(6))
-            it.letterSpacing = 0.05f
+            it.setPadding(0, dp(8), 0, dp(4))
+            it.letterSpacing = 0.04f
         }
 
         val resume = Button(svc).apply {
             text = "> OPEN FACEGUARD"
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.BLACK)
             typeface = Typeface.DEFAULT_BOLD
             isAllCaps = false
-            background = makePillDrawable(Color.parseColor("#00E5FF"), Color.parseColor("#00E5FF"), 18)
-            setPadding(dp(20), dp(10), dp(20), dp(10))
+            background = makePillDrawable(Color.parseColor("#00E5FF"), Color.parseColor("#00E5FF"), 16)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
             setOnClickListener {
                 try {
                     svc.startActivity(
@@ -132,61 +166,121 @@ class LockOverlay(private val svc: AccessibilityService) {
             it.visibility = View.GONE
         }
 
-        val pinText = tv("Enter PIN", 14f, Color.parseColor("#AAAAAA")).also {
+        val pinText = tv(
+            if (isKeypadMode) "Enter your Backup PIN" else "Draw your Pattern",
+            13f,
+            Color.parseColor("#A5C4D4")
+        ).also {
             pinView = it
-            it.setPadding(0, dp(2), 0, dp(6))
+            it.setPadding(0, dp(4), 0, dp(6))
         }
 
-        // Custom 3x3 Cyber Pattern View
-        val pView = PatternView(svc) { enteredPattern ->
-            if (Prefs.checkPin(enteredPattern)) {
-                Guard.pinUnlock()
-            } else {
-                pinView?.setTextColor(Color.parseColor("#FF3B30"))
-                pinView?.text = "Pattern Incorrect"
-                patternLockView?.setError()
+        val dots = buildPinDotsRow().also {
+            pinDotsRow = it
+            it.visibility = if (isKeypadMode) View.VISIBLE else View.GONE
+        }
+
+        val pView = PatternLockView(svc).apply {
+            minDots = 4
+            onShort = {
+                pinView?.setTextColor(Color.parseColor("#FF4D4F"))
+                pinView?.text = "Connect at least 4 dots!"
+            }
+            onPattern = { enteredPattern ->
+                if (unlockPending) {
+                    false
+                } else if (Prefs.checkPin(enteredPattern)) {
+                    unlockPending = true
+                    pinView?.setTextColor(Color.parseColor("#34D399"))
+                    pinView?.text = "Unlocked ✓"
+                    root?.postDelayed(unlockRunnable, 200L)
+                    true
+                } else {
+                    pinView?.setTextColor(Color.parseColor("#FF4D4F"))
+                    pinView?.text = "Wrong pattern. Try again."
+                    false
+                }
             }
         }.also {
             patternLockView = it
-            it.visibility = View.GONE
+            it.visibility = if (isKeypadMode) View.GONE else View.VISIBLE
         }
 
-        // Numeric Keypad Layout (Visible by default matching PIN 1930)
         val keys = keypad().also {
             keypadLayout = it
-            it.visibility = View.VISIBLE
+            it.visibility = if (isKeypadMode) View.VISIBLE else View.GONE
         }
 
-        // Toggle between Pattern and Keypad
         val toggle = Button(svc).apply {
-            text = "Switch to Pattern Lock"
-            textSize = 13f
+            text = if (isKeypadMode) "Switch to Pattern Lock" else "Switch to Number PIN"
+            textSize = 12f
             setTextColor(Color.parseColor("#00E5FF"))
             isAllCaps = false
-            background = makePillDrawable(Color.parseColor("#0F1420"), Color.parseColor("#00E5FF55"), 18)
-            setPadding(dp(20), dp(6), dp(20), dp(6))
+            background = makePillDrawable(Color.parseColor("#AA0D1628"), Color.parseColor("#5500E5FF"), 18)
+            setPadding(dp(18), dp(6), dp(18), dp(6))
             setOnClickListener {
                 isKeypadMode = !isKeypadMode
+                pin = ""
+                updatePinDots(0, isError = false)
                 if (isKeypadMode) {
+                    pView.clearNow()
                     pView.visibility = View.GONE
+                    dots.visibility = View.VISIBLE
                     keys.visibility = View.VISIBLE
                     text = "Switch to Pattern Lock"
-                    pinText.text = if (pin.isEmpty()) "Enter PIN" else "• ".repeat(pin.length).trim()
+                    pinView?.setTextColor(Color.parseColor("#A5C4D4"))
+                    pinText.text = "Enter your Backup PIN"
                 } else {
                     keys.visibility = View.GONE
+                    dots.visibility = View.GONE
+                    pView.clearNow()
                     pView.visibility = View.VISIBLE
                     text = "Switch to Number PIN"
-                    pinText.text = "Draw Pattern to Unlock"
+                    pinView?.setTextColor(Color.parseColor("#A5C4D4"))
+                    pinText.text = "Draw your Pattern"
                 }
             }
         }.also { toggleBtn = it }
 
-        val contentLayout = LinearLayout(svc).apply {
-            orientation = LinearLayout.VERTICAL
+        val forgotBtn = TextView(svc).apply {
+            text = "Forgot lock? Answer secret question"
+            textSize = 12f
+            setTextColor(Color.parseColor("#00E5FF"))
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(20), dp(20), dp(20), dp(20))
+            setPadding(dp(12), dp(8), dp(12), dp(4))
+            visibility = if (Prefs.hasSecurityQuestion()) View.VISIBLE else View.GONE
+            setOnClickListener {
+                try {
+                    Guard.leave()
+                    svc.startActivity(
+                        Intent(svc, MainActivity::class.java)
+                            .addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            )
+                            .putExtra("forgot_pin", true)
+                    )
+                } catch (e: Exception) {
+                    Log.e("FG", "failed to open forgot_pin recovery", e)
+                }
+            }
+        }
 
-            val bannerLp = LinearLayout.LayoutParams(dp(230), dp(160)).apply {
+        // Frosted Glass Container Card
+        val glassCard = LinearLayout(svc).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = makePillDrawable(
+                bgColor = Color.parseColor("#BF0B1222"),
+                strokeColor = Color.parseColor("#5500E5FF"),
+                radiusDp = 24,
+                strokeWidthDp = 1
+            )
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+
+            val bannerLp = LinearLayout.LayoutParams(dp(145), dp(96)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
             addView(bannerImg, bannerLp)
@@ -196,35 +290,59 @@ class LockOverlay(private val svc: AccessibilityService) {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(6)
-                bottomMargin = dp(10)
+                topMargin = dp(4)
+                bottomMargin = dp(6)
                 gravity = Gravity.CENTER_HORIZONTAL
             }
             addView(resume, resumeLp)
 
             addView(pinText)
-            addView(pView, LinearLayout.LayoutParams(dp(250), dp(250)))
+            addView(dots, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
+            addView(pView, LinearLayout.LayoutParams(dp(230), dp(230)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
             addView(keys)
 
             val toggleLp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(38)
             ).apply {
-                topMargin = dp(8)
+                topMargin = dp(10)
                 gravity = Gravity.CENTER_HORIZONTAL
             }
             addView(toggle, toggleLp)
+
+            val forgotLp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            addView(forgotBtn, forgotLp)
+        }
+
+        val outerHolder = LinearLayout(svc).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(24), dp(20), dp(24))
+            addView(glassCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
         val scroll = ScrollView(svc).apply {
             isFillViewport = true
-            addView(contentLayout, FrameLayout.LayoutParams(-1, -1))
+            addView(outerHolder, FrameLayout.LayoutParams(-1, -1))
         }
 
+        val bg3d = Floating3DBackgroundView(svc)
+
         val v = FrameLayout(svc).apply {
-            setBackgroundColor(Color.parseColor("#FA06090F")) // Deep dark cyber glass background
             isClickable = true
             isFocusable = true
+            addView(bg3d, FrameLayout.LayoutParams(-1, -1))
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
         }
 
@@ -240,6 +358,62 @@ class LockOverlay(private val svc: AccessibilityService) {
         root = v
     }
 
+    private fun buildPinDotsRow(): LinearLayout {
+        dotViews.clear()
+        val row = LinearLayout(svc).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val sizePx = dp(13)
+        val marginPx = dp(5)
+        repeat(6) {
+            val dot = View(svc).apply {
+                background = makeDotDrawable(filled = false, error = false)
+            }
+            val lp = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+                setMargins(marginPx, dp(2), marginPx, dp(2))
+            }
+            row.addView(dot, lp)
+            dotViews.add(dot)
+        }
+        return row
+    }
+
+    private fun makeDotDrawable(filled: Boolean, error: Boolean): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            when {
+                error -> {
+                    setColor(Color.parseColor("#FF4D4F"))
+                    setStroke(dp(1), Color.parseColor("#FF8080"))
+                }
+                filled -> {
+                    setColor(Color.parseColor("#00E5FF"))
+                    setStroke(dp(1), Color.parseColor("#80F4FF"))
+                }
+                else -> {
+                    setColor(Color.parseColor("#55121B2D"))
+                    setStroke(dp(1), Color.parseColor("#3A4E68"))
+                }
+            }
+        }
+    }
+
+    private fun updatePinDots(count: Int, isError: Boolean) {
+        for (i in dotViews.indices) {
+            dotViews[i].background = makeDotDrawable(filled = i < count, error = isError)
+        }
+    }
+
+    private fun shakeDots() {
+        pinDotsRow?.let { row ->
+            ObjectAnimator.ofFloat(row, "translationX", 0f, 18f, -18f, 14f, -14f, 6f, -6f, 0f).apply {
+                duration = 360L
+                start()
+            }
+        }
+    }
+
     private fun keypad(): LinearLayout {
         val box = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
@@ -251,23 +425,29 @@ class LockOverlay(private val svc: AccessibilityService) {
             listOf("7", "8", "9"),
             listOf("⌫", "0", "OK")
         )
+        val btnSize = dp(58)
         for (r in rows) {
             val row = LinearLayout(svc).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(0, dp(3), 0, dp(3))
+                setPadding(0, dp(4), 0, dp(4))
             }
             for (k in r) {
+                val isPrimary = (k == "OK")
                 val btn = Button(svc).apply {
                     text = k
-                    textSize = 19f
-                    setTextColor(Color.WHITE)
+                    textSize = if (k == "OK") 14f else 19f
+                    setTextColor(if (isPrimary) Color.parseColor("#00E5FF") else Color.WHITE)
                     typeface = Typeface.DEFAULT_BOLD
-                    background = makeKeyDrawable()
-                    setOnClickListener { onKey(k) }
+                    background = makeCircleKeyDrawable(isPrimary)
+                    setPadding(0, 0, 0, 0)
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onKey(k)
+                    }
                 }
-                val lp = LinearLayout.LayoutParams(dp(72), dp(48)).apply {
-                    setMargins(dp(6), 0, dp(6), 0)
+                val lp = LinearLayout.LayoutParams(btnSize, btnSize).apply {
+                    setMargins(dp(8), 0, dp(8), 0)
                 }
                 row.addView(btn, lp)
             }
@@ -277,161 +457,27 @@ class LockOverlay(private val svc: AccessibilityService) {
     }
 
     private fun onKey(k: String) {
+        if (unlockPending) return
         when (k) {
             "⌫" -> if (pin.isNotEmpty()) pin = pin.dropLast(1)
             "OK" -> {
                 if (Prefs.checkPin(pin)) {
                     Guard.pinUnlock()
+                    return
                 } else {
+                    root?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     pin = ""
-                    pinView?.setTextColor(Color.parseColor("#FF3B30"))
-                    pinView?.text = "Wrong PIN"
+                    updatePinDots(0, isError = true)
+                    shakeDots()
+                    pinView?.setTextColor(Color.parseColor("#FF4D4F"))
+                    pinView?.text = "Wrong PIN. Try again."
                     return
                 }
             }
             else -> if (pin.length < 6) pin += k
         }
-        pinView?.setTextColor(Color.WHITE)
-        pinView?.text = if (pin.isEmpty()) "Enter PIN" else "• ".repeat(pin.length).trim()
-    }
-
-    // ── Interactive 3x3 Cyber Neon Pattern Canvas ────────────────────────────
-    class PatternView(context: Context, private val onPattern: (String) -> Unit) : View(context) {
-        private val selected = mutableListOf<Int>()
-        private var currX = 0f
-        private var currY = 0f
-        private var isDrawing = false
-        private var isError = false
-
-        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#00E5FF")
-            strokeWidth = 14f
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#334455")
-            style = Paint.Style.FILL
-        }
-        private val activeDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#00E5FF")
-            style = Paint.Style.FILL
-        }
-        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#00E5FF")
-            strokeWidth = 4f
-            style = Paint.Style.STROKE
-        }
-
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            val x = event.x
-            val y = event.y
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    selected.clear()
-                    isError = false
-                    isDrawing = true
-                    checkHit(x, y)
-                    currX = x
-                    currY = y
-                    invalidate()
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (isDrawing) {
-                        checkHit(x, y)
-                        currX = x
-                        currY = y
-                        invalidate()
-                    }
-                    return true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (isDrawing) {
-                        isDrawing = false
-                        if (selected.isNotEmpty()) {
-                            val pattern = selected.joinToString("") { (it + 1).toString() }
-                            onPattern(pattern)
-                        }
-                        invalidate()
-                    }
-                    return true
-                }
-            }
-            return super.onTouchEvent(event)
-        }
-
-        private fun getDotCenter(index: Int): PointF {
-            val row = index / 3
-            val col = index % 3
-            val stepX = width.toFloat() / 4f
-            val stepY = height.toFloat() / 4f
-            return PointF((col + 1) * stepX, (row + 1) * stepY)
-        }
-
-        private fun checkHit(x: Float, y: Float) {
-            val radius = width / 7.5f
-            for (i in 0 until 9) {
-                if (i !in selected) {
-                    val center = getDotCenter(i)
-                    val dist = Math.hypot((x - center.x).toDouble(), (y - center.y).toDouble())
-                    if (dist < radius) {
-                        selected.add(i)
-                        break
-                    }
-                }
-            }
-        }
-
-        fun setError() {
-            isError = true
-            linePaint.color = Color.parseColor("#FF3B30")
-            activeDotPaint.color = Color.parseColor("#FF3B30")
-            ringPaint.color = Color.parseColor("#FF3B30")
-            invalidate()
-            postDelayed({ reset() }, 900)
-        }
-
-        private fun reset() {
-            selected.clear()
-            isError = false
-            linePaint.color = Color.parseColor("#00E5FF")
-            activeDotPaint.color = Color.parseColor("#00E5FF")
-            ringPaint.color = Color.parseColor("#00E5FF")
-            invalidate()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            // Draw connecting lines
-            if (selected.size > 1) {
-                val path = Path()
-                val first = getDotCenter(selected[0])
-                path.moveTo(first.x, first.y)
-                for (i in 1 until selected.size) {
-                    val pt = getDotCenter(selected[i])
-                    path.lineTo(pt.x, pt.y)
-                }
-                canvas.drawPath(path, linePaint)
-            }
-            if (isDrawing && selected.isNotEmpty()) {
-                val last = getDotCenter(selected.last())
-                canvas.drawLine(last.x, last.y, currX, currY, linePaint)
-            }
-
-            // Draw 9 dots with neon glowing rings
-            val dotRadius = width / 26f
-            val ringRadius = width / 12f
-            for (i in 0 until 9) {
-                val center = getDotCenter(i)
-                if (i in selected) {
-                    canvas.drawCircle(center.x, center.y, ringRadius, ringPaint)
-                    canvas.drawCircle(center.x, center.y, dotRadius, activeDotPaint)
-                } else {
-                    canvas.drawCircle(center.x, center.y, dotRadius, dotPaint)
-                }
-            }
-        }
+        updatePinDots(pin.length, isError = false)
+        pinView?.setTextColor(Color.parseColor("#A5C4D4"))
+        pinView?.text = if (pin.isEmpty()) "Enter your Backup PIN" else "${pin.length} digits entered"
     }
 }

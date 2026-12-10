@@ -86,8 +86,13 @@ object Prefs {
         sp.edit()
             .putString("salt", salt)
             .putString("pin", hash(salt, pin))
-            .apply()
+            .commit()
     }
+
+    /** Remembers whether the user set a pattern (true) or PIN (false) for protected apps UI. */
+    var pinIsPattern: Boolean
+        get() = sp.getBoolean("pin_is_pattern", false)
+        set(v) { sp.edit().putBoolean("pin_is_pattern", v).apply() }
 
     /** Returns true if the given PIN matches the stored hash. */
     fun checkPin(pin: String): Boolean {
@@ -106,13 +111,59 @@ object Prefs {
         sp.edit()
             .putString("app_lock_salt", salt)
             .putString("app_lock", hash(salt, key))
-            .apply()
+            .commit()
     }
+
+    /** Remembers whether the user set a pattern (true) or PIN (false) for FaceGuard entry UI. */
+    var appLockIsPattern: Boolean
+        get() = sp.getBoolean("applock_is_pattern", false)
+        set(v) { sp.edit().putBoolean("applock_is_pattern", v).apply() }
 
     /** Verifies the entered Master App Lock key/pattern. */
     fun checkAppLock(key: String): Boolean {
         val salt = sp.getString("app_lock_salt", null) ?: return false
         return sp.getString("app_lock", null) == hash(salt, key)
+    }
+
+    // ── Security Question Recovery (For Forgot Lock / Forgot Password) ────────
+
+    val PRESET_SECURITY_QUESTIONS = listOf(
+        "What is your favorite color?",
+        "What is your favorite place?",
+        "What is your best friend's name?",
+        "What is your favorite food?",
+        "What was your first pet's name?"
+    )
+
+    /** Returns true if both a security question and its salted answer hash are saved. */
+    fun hasSecurityQuestion(): Boolean =
+        !sp.getString("sec_q", null).isNullOrBlank() &&
+            !sp.getString("sec_a_hash", null).isNullOrBlank() &&
+            !sp.getString("sec_a_salt", null).isNullOrBlank()
+
+    /** Returns the saved recovery security question, or null if not set. */
+    fun getSecurityQuestion(): String? = sp.getString("sec_q", null)
+
+    /** Saves the recovery security question and salted SHA-256 hash of normalized answer. */
+    fun setSecurityQuestion(question: String, answer: String) {
+        val cleanQ = question.trim()
+        val cleanA = answer.trim().lowercase()
+        if (cleanQ.isEmpty() || cleanA.isEmpty()) return
+        val salt = UUID.randomUUID().toString()
+        sp.edit()
+            .putString("sec_q", cleanQ)
+            .putString("sec_a_salt", salt)
+            .putString("sec_a_hash", hash(salt, cleanA))
+            .commit()
+    }
+
+    /** Verifies the user's answer against the single stored recovery hash (case-insensitive). */
+    fun checkSecurityAnswer(answer: String): Boolean {
+        val cleanA = answer.trim().lowercase()
+        if (cleanA.isEmpty()) return false
+        val salt = sp.getString("sec_a_salt", null) ?: return false
+        val expected = sp.getString("sec_a_hash", null) ?: return false
+        return expected == hash(salt, cleanA)
     }
 
     private fun hash(salt: String, pin: String): String =

@@ -1,16 +1,9 @@
 package com.example.faceguard.ui
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,16 +18,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -45,20 +34,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.faceguard.Perms
@@ -66,7 +49,7 @@ import com.example.faceguard.R
 import com.example.faceguard.core.Guard
 import com.example.faceguard.core.Prefs
 import com.example.faceguard.service.GuardService
-import kotlin.math.hypot
+import kotlinx.coroutines.delay
 
 /**
  * Home screen — shows security toggle, summary row, and navigation buttons.
@@ -88,26 +71,12 @@ fun HomeScreen(go: (String) -> Unit) {
         }
     }
 
-    // ── MASTER APP LOCK STATE ────────────────────────────────────────────────
-    var isChangingMasterPattern by remember { mutableStateOf(false) }
-    var masterVerifyStep by remember { mutableIntStateOf(0) } // 0 = verify current, 1 = draw new
-    var newMasterPattern by remember { mutableStateOf("") }
-    var masterMsg by remember { mutableStateOf<String?>(null) }
-    var masterMsgIsError by remember { mutableStateOf(false) }
-
-    // ── PROTECTED APPS FALLBACK LOCK STATE ───────────────────────────────────
-    var isChangingFallback by remember { mutableStateOf(false) }
-    var fallbackMode by remember { mutableIntStateOf(0) } // 0 = PIN, 1 = Pattern
-    var currentPinInput by remember { mutableStateOf("") }
-    var newPinInput by remember { mutableStateOf("") }
-    var fallbackPatternInput by remember { mutableStateOf("") }
-    var fallbackMsg by remember { mutableStateOf<String?>(null) }
-    var fallbackMsgIsError by remember { mutableStateOf(false) }
-
     val owners = remember(tick) { Prefs.owners.size }
     val apps = remember(tick) { Prefs.protectedPkgs.size }
     val hasPin = remember(tick) { Prefs.hasPin() }
     val hasAppLock = remember(tick) { Prefs.hasAppLock() }
+    val hasQuestion = remember(tick) { Prefs.hasSecurityQuestion() }
+    val savedQuestion = remember(tick) { Prefs.getSecurityQuestion() }
     val cam = remember(tick) { Perms.camera(ctx) }
     val acc = remember(tick) { Perms.accessibility(ctx) }
     val ready = remember(tick) {
@@ -323,7 +292,7 @@ fun HomeScreen(go: (String) -> Unit) {
         }
 
         // ══════════════════════════════════════════════════════════════════════
-        // 1. MASTER APP ENTRY LOCK CARD (Protects FaceGuard itself)
+        // 1. FACEGUARD APP LOCK CARD (Protects FaceGuard itself)
         // ══════════════════════════════════════════════════════════════════════
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -337,13 +306,13 @@ fun HomeScreen(go: (String) -> Unit) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "🔐 Master App Entry Lock",
+                        text = "🔐 FaceGuard App Lock",
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = if (hasAppLock) "CONFIGURED ✓" else "NOT SET ⚠️",
+                        text = if (hasAppLock) "READY ✓" else "NOT SET ⚠️",
                         fontSize = 11.sp,
                         color = if (hasAppLock) Color(0xFF00E5FF) else Color(0xFFFF9500),
                         fontWeight = FontWeight.Bold
@@ -351,120 +320,22 @@ fun HomeScreen(go: (String) -> Unit) {
                 }
 
                 Text(
-                    text = "Prevents strangers from opening FaceGuard to turn off security or re-enroll faces.",
+                    text = "Locks FaceGuard so nobody else can turn off protection or change your settings.",
                     fontSize = 12.sp,
                     color = Color(0xFFAAAAAA)
                 )
 
-                if (!isChangingMasterPattern) {
-                    Button(
-                        onClick = {
-                            isChangingMasterPattern = true
-                            masterVerifyStep = 0
-                            newMasterPattern = ""
-                            masterMsg = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF151F30),
-                            contentColor = Color(0xFF00E5FF)
-                        ),
-                        border = BorderStroke(1.dp, Color(0x4400E5FF))
-                    ) {
-                        Text("Change Master Pattern")
-                    }
-                } else {
-                    AnimatedVisibility(
-                        visible = isChangingMasterPattern,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = if (masterVerifyStep == 0)
-                                    "Step 1: Draw Current Master Pattern on grid "
-                                else
-                                    "Step 2: Draw New Master Pattern to Save",
-                                fontSize = 12.sp,
-                                color = Color(0xFF00E5FF),
-                                fontWeight = FontWeight.SemiBold
-                            )
-
-                            // 100% Visual 3x3 Pattern Pad for Master Pattern
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(200.dp)
-                                    .background(Color(0xFF090E17), RoundedCornerShape(14.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                ComposePatternPad { drawnCode ->
-                                    if (masterVerifyStep == 0) {
-                                        if (Prefs.checkAppLock(drawnCode)) {
-                                            masterVerifyStep = 1
-                                            masterMsg = "Verified! Now draw your new pattern below:"
-                                            masterMsgIsError = false
-                                        } else {
-                                            masterMsg = "Pattern incorrect! Please redraw."
-                                            masterMsgIsError = true
-                                        }
-                                    } else {
-                                        newMasterPattern = drawnCode
-                                        masterMsg = "New pattern recorded (${drawnCode.length} dots connected) ✓"
-                                        masterMsgIsError = false
-                                    }
-                                }
-                            }
-
-                            masterMsg?.let {
-                                Text(
-                                    text = it,
-                                    fontSize = 12.sp,
-                                    color = if (masterMsgIsError) Color(0xFFFF3B30) else Color(0xFF00E5FF)
-                                )
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        isChangingMasterPattern = false
-                                        masterVerifyStep = 0
-                                        newMasterPattern = ""
-                                        masterMsg = null
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFAAAAAA)),
-                                    border = BorderStroke(1.dp, Color(0xFF333333))
-                                ) {
-                                    Text("Cancel")
-                                }
-
-                                Button(
-                                    onClick = {
-                                        if (newMasterPattern.length >= 4) {
-                                            Prefs.setAppLock(newMasterPattern)
-                                            isChangingMasterPattern = false
-                                            newMasterPattern = ""
-                                            masterVerifyStep = 0
-                                            masterMsg = null
-                                            tick++
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    enabled = masterVerifyStep == 1 && newMasterPattern.length >= 4,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF00E5FF),
-                                        contentColor = Color.Black
-                                    )
-                                ) {
-                                    Text("Save New Pattern", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
+                Button(
+                    onClick = { go("change_app_lock") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF151F30),
+                        contentColor = Color(0xFF00E5FF)
+                    ),
+                    border = BorderStroke(1.dp, Color(0x4400E5FF))
+                ) {
+                    Text("Change FaceGuard Lock →", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -494,7 +365,7 @@ fun HomeScreen(go: (String) -> Unit) {
         )
 
         // ══════════════════════════════════════════════════════════════════════
-        // 4. PROTECTED APPS FALLBACK LOCK CARD (for WhatsApp / Instagram)
+        // 4. PROTECTED APPS BACKUP LOCK & SECRET QUESTION CARDS
         // ══════════════════════════════════════════════════════════════════════
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -504,184 +375,93 @@ fun HomeScreen(go: (String) -> Unit) {
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "4. Protected Apps Fallback Lock",
+                        text = "4. Protected Apps Backup Lock",
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = if (hasPin) "CONFIGURED ✓" else "NOT SET",
+                        text = if (hasPin) "READY ✓" else "NOT SET",
                         fontSize = 11.sp,
-                        color = Color(0xFF00E5FF),
+                        color = if (hasPin) Color(0xFF00E5FF) else Color(0xFFFF9500),
                         fontWeight = FontWeight.Bold
                     )
                 }
 
                 Text(
-                    text = "Used to unlock WhatsApp, Instagram, etc. if the camera cannot see your face or in total darkness.",
+                    text = "Used to unlock your protected apps if the camera cannot see your face.",
                     fontSize = 12.sp,
                     color = Color(0xFFAAAAAA)
                 )
 
-                if (!isChangingFallback) {
-                    Button(
-                        onClick = {
-                            isChangingFallback = true
-                            currentPinInput = ""
-                            newPinInput = ""
-                            fallbackPatternInput = ""
-                            fallbackMsg = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF151F30),
-                            contentColor = Color(0xFF00E5FF)
-                        ),
-                        border = BorderStroke(1.dp, Color(0x4400E5FF))
-                    ) {
-                        Text("Change Protected Apps Lock (PIN / Pattern)")
-                    }
-                } else {
-                    AnimatedVisibility(
-                        visible = isChangingFallback,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            // Clear Tabs for PIN vs Pattern
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { fallbackMode = 0 },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, if (fallbackMode == 0) Color(0xFF00E5FF) else Color(0xFF283446)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = if (fallbackMode == 0) Color(0x2200E5FF) else Color.Transparent,
-                                        contentColor = if (fallbackMode == 0) Color(0xFF00E5FF) else Color(0xFF888888)
-                                    )
-                                ) {
-                                    Text("🔢 Number PIN")
-                                }
-                                OutlinedButton(
-                                    onClick = { fallbackMode = 1 },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, if (fallbackMode == 1) Color(0xFF00E5FF) else Color(0xFF283446)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = if (fallbackMode == 1) Color(0x2200E5FF) else Color.Transparent,
-                                        contentColor = if (fallbackMode == 1) Color(0xFF00E5FF) else Color(0xFF888888)
-                                    )
-                                ) {
-                                    Text("⚡ Draw Pattern")
-                                }
-                            }
+                Button(
+                    onClick = { go("change_pin_lock") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF151F30),
+                        contentColor = Color(0xFF00E5FF)
+                    ),
+                    border = BorderStroke(1.dp, Color(0x4400E5FF))
+                ) {
+                    Text("Change Apps Lock (PIN / Pattern) →", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
 
-                            if (fallbackMode == 0) {
-                                // Numeric PIN Mode: Clean text fields
-                                OutlinedTextField(
-                                    value = currentPinInput,
-                                    onValueChange = { currentPinInput = it.filter(Char::isDigit).take(6) },
-                                    label = { Text("Current PIN ") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = cyberTextFieldColors()
-                                )
-                                OutlinedTextField(
-                                    value = newPinInput,
-                                    onValueChange = { newPinInput = it.filter(Char::isDigit).take(6) },
-                                    label = { Text("Enter New 4-6 Digit PIN") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = cyberTextFieldColors()
-                                )
-                            } else {
-                                // Pattern Mode: Clean 3x3 Canvas Pad
-                                Text(
-                                    text = if (fallbackPatternInput.isEmpty()) "Draw fallback pattern on 3x3 grid below:" else "Fallback pattern recorded (${fallbackPatternInput.length} dots) ✓",
-                                    fontSize = 12.sp,
-                                    color = if (fallbackPatternInput.isEmpty()) Color(0xFFAAAAAA) else Color(0xFF00E5FF)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(200.dp)
-                                        .background(Color(0xFF090E17), RoundedCornerShape(14.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    ComposePatternPad { patternCode ->
-                                        fallbackPatternInput = patternCode
-                                    }
-                                }
-                            }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF101624)),
+            border = BorderStroke(1.dp, if (hasQuestion) Color(0x4410B981) else Color(0x66FF9500))
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "❓ Secret Recovery Question",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (hasQuestion) "READY ✓" else "NOT SET ⚠️",
+                        fontSize = 11.sp,
+                        color = if (hasQuestion) Color(0xFF10B981) else Color(0xFFFF9500),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
-                            fallbackMsg?.let {
-                                Text(
-                                    text = it,
-                                    fontSize = 12.sp,
-                                    color = if (fallbackMsgIsError) Color(0xFFFF3B30) else Color(0xFF00E5FF)
-                                )
-                            }
+                Text(
+                    text = if (!savedQuestion.isNullOrBlank()) {
+                        "Question: \"$savedQuestion\" (Used if you forget your PIN or pattern.)"
+                    } else {
+                        "Pick a secret question so you can reset your lock if you ever forget it."
+                    },
+                    fontSize = 12.sp,
+                    color = Color(0xFFAAAAAA)
+                )
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        isChangingFallback = false
-                                        currentPinInput = ""
-                                        newPinInput = ""
-                                        fallbackPatternInput = ""
-                                        fallbackMsg = null
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFAAAAAA)),
-                                    border = BorderStroke(1.dp, Color(0xFF333333))
-                                ) {
-                                    Text("Cancel")
-                                }
-
-                                Button(
-                                    onClick = {
-                                        if (fallbackMode == 0) {
-                                            if (hasPin && !Prefs.checkPin(currentPinInput)) {
-                                                fallbackMsg = "Current PIN incorrect! "
-                                                fallbackMsgIsError = true
-                                                return@Button
-                                            }
-                                            Prefs.setPin(newPinInput)
-                                        } else {
-                                            Prefs.setPin(fallbackPatternInput)
-                                        }
-                                        isChangingFallback = false
-                                        currentPinInput = ""
-                                        newPinInput = ""
-                                        fallbackPatternInput = ""
-                                        fallbackMsg = null
-                                        tick++
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    enabled = (fallbackMode == 0 && newPinInput.length >= 4 && (!hasPin || currentPinInput.isNotEmpty())) ||
-                                            (fallbackMode == 1 && fallbackPatternInput.length >= 4),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF00E5FF),
-                                        contentColor = Color.Black
-                                    )
-                                ) {
-                                    Text("Save Lock", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
+                Button(
+                    onClick = { go("change_question") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF13222E),
+                        contentColor = Color(0xFF4EDEA3)
+                    ),
+                    border = BorderStroke(1.dp, Color(0x4410B981))
+                ) {
+                    Text(
+                        if (hasQuestion) "Change Secret Question →" else "Set Secret Question →",
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -699,106 +479,6 @@ fun HomeScreen(go: (String) -> Unit) {
 
         Spacer(modifier = Modifier.height(10.dp))
     }
-}
-
-// ── Interactive 3x3 Compose Pattern Pad ──────────────────────────────────────
-@Composable
-private fun ComposePatternPad(onPatternComplete: (String) -> Unit) {
-    var selectedDots by remember { mutableStateOf(listOf<Int>()) }
-    var currentTouch by remember { mutableStateOf<Offset?>(null) }
-
-    Canvas(
-        modifier = Modifier
-            .size(190.dp)
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        selectedDots = emptyList()
-                        currentTouch = offset
-                        val hit = findHitDot(offset, size.width.toFloat(), size.height.toFloat())
-                        if (hit != null) selectedDots = listOf(hit)
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        currentTouch = change.position
-                        val hit = findHitDot(change.position, size.width.toFloat(), size.height.toFloat())
-                        if (hit != null && hit !in selectedDots) {
-                            selectedDots = selectedDots + hit
-                        }
-                    },
-                    onDragEnd = {
-                        currentTouch = null
-                        if (selectedDots.isNotEmpty()) {
-                            onPatternComplete(selectedDots.joinToString("") { (it + 1).toString() })
-                        }
-                    },
-                    onDragCancel = {
-                        currentTouch = null
-                    }
-                )
-            }
-    ) {
-        val w = size.width
-        val h = size.height
-
-        fun dotCenter(i: Int): Offset {
-            val row = i / 3
-            val col = i % 3
-            return Offset((col + 1) * (w / 4f), (row + 1) * (h / 4f))
-        }
-
-        // Draw connecting lines between selected dots
-        if (selectedDots.size > 1) {
-            for (i in 0 until selectedDots.size - 1) {
-                drawLine(
-                    color = Color(0xFF00E5FF),
-                    start = dotCenter(selectedDots[i]),
-                    end = dotCenter(selectedDots[i + 1]),
-                    strokeWidth = 10f,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
-        // Draw trailing line to finger
-        currentTouch?.let { touchPos ->
-            if (selectedDots.isNotEmpty()) {
-                drawLine(
-                    color = Color(0xFF00E5FF),
-                    start = dotCenter(selectedDots.last()),
-                    end = touchPos,
-                    strokeWidth = 10f,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
-
-        // Draw 9 dots
-        val dotRadius = w / 26f
-        val ringRadius = w / 12f
-        for (i in 0 until 9) {
-            val center = dotCenter(i)
-            val isSelected = i in selectedDots
-            if (isSelected) {
-                drawCircle(Color(0xFF00E5FF).copy(alpha = 0.35f), radius = ringRadius + 3f)
-                drawCircle(Color(0xFF00E5FF), radius = ringRadius, center = center, style = Stroke(width = 3f))
-                drawCircle(Color(0xFF00E5FF), radius = dotRadius, center = center)
-            } else {
-                drawCircle(Color(0xFF283648), radius = dotRadius, center = center)
-            }
-        }
-    }
-}
-
-private fun findHitDot(pos: Offset, width: Float, height: Float): Int? {
-    val radius = width / 7.5f
-    for (i in 0 until 9) {
-        val row = i / 3
-        val col = i % 3
-        val center = Offset((col + 1) * (width / 4f), (row + 1) * (height / 4f))
-        val dist = hypot((pos.x - center.x).toDouble(), (pos.y - center.y).toDouble())
-        if (dist < radius) return i
-    }
-    return null
 }
 
 @Composable
@@ -857,13 +537,3 @@ private fun StepCard(number: String, title: String, subtitle: String, onClick: (
         }
     }
 }
-
-@Composable
-private fun cyberTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
-    focusedBorderColor = Color(0xFF00E5FF),
-    unfocusedBorderColor = Color(0xFF222E40),
-    focusedLabelColor = Color(0xFF00E5FF),
-    unfocusedLabelColor = Color(0xFF7A889B)
-)
