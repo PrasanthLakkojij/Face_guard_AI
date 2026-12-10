@@ -1,0 +1,2 @@
+﻿    topResumedActivity=ActivityRecord{89adc7e u0 com.example.faceguard/.MainActivity t5407}
+  mCurrentFocus=Window{5c298e2 u0 com.example.faceguard/com.example.faceguard.MainActivity}

@@ -1,0 +1,2 @@
+﻿
+  mCurrentFocus=Window{edd2fbe u0 NotificationShade}

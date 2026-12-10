@@ -401,7 +401,7 @@ fun HomeScreen(go: (String) -> Unit) {
                             ) {
                                 ComposePatternPad { drawnCode ->
                                     if (masterVerifyStep == 0) {
-                                        if (Prefs.checkAppLock(drawnCode) || Prefs.checkPin(drawnCode)) {
+                                        if (Prefs.checkAppLock(drawnCode)) {
                                             masterVerifyStep = 1
                                             masterMsg = "Verified! Now draw your new pattern below:"
                                             masterMsgIsError = false
@@ -652,7 +652,7 @@ fun HomeScreen(go: (String) -> Unit) {
                                 Button(
                                     onClick = {
                                         if (fallbackMode == 0) {
-                                            if (hasPin && !Prefs.checkPin(currentPinInput) && !Prefs.checkAppLock(currentPinInput)) {
+                                            if (hasPin && !Prefs.checkPin(currentPinInput)) {
                                                 fallbackMsg = "Current PIN incorrect! "
                                                 fallbackMsgIsError = true
                                                 return@Button

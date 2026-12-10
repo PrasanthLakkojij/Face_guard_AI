@@ -68,14 +68,110 @@ import kotlin.math.hypot
  */
 @Composable
 fun AppGateScreen(onUnlocked: () -> Unit) {
-    val isSetup = !Prefs.hasAppLock()
+    // 0 = Normal Gate (both configured), 1 = Setup Step 1 (App Lock), 2 = Setup Step 2 (Protected Apps Lock)
+    var setupPhase by remember {
+        mutableIntStateOf(
+            if (!Prefs.hasAppLock()) 1
+            else if (!Prefs.hasPin()) 2
+            else 0
+        )
+    }
+
     var setupStep by remember { mutableIntStateOf(0) } // 0 = initial, 1 = confirm
     var firstAttempt by remember { mutableStateOf("") }
 
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var isPinMode by remember { mutableStateOf(false) }
+    var successMsg by remember { mutableStateOf<String?>(null) }
+    var isPinMode by remember { mutableStateOf(setupPhase == 2) }
     var pinText by remember { mutableStateOf("") }
     var isErrorActive by remember { mutableStateOf(false) }
+
+    fun handleInput(code: String) {
+        when (setupPhase) {
+            1 -> {
+                // Step 1: Set App Lock (opens FaceGuard)
+                if (setupStep == 0) {
+                    if (code.length >= 4) {
+                        firstAttempt = code
+                        pinText = ""
+                        setupStep = 1
+                        errorMsg = null
+                        successMsg = null
+                        isErrorActive = false
+                    } else {
+                        errorMsg = if (isPinMode) "PIN must be at least 4 digits" else "Connect at least 4 dots"
+                        isErrorActive = true
+                    }
+                } else {
+                    if (code == firstAttempt) {
+                        Prefs.setAppLock(code)
+                        successMsg = "App Lock set successfully! Proceeding to Step 2..."
+                        errorMsg = null
+                        isErrorActive = false
+                        firstAttempt = ""
+                        pinText = ""
+                        setupStep = 0
+                        setupPhase = 2
+                        isPinMode = true
+                    } else {
+                        errorMsg = if (isPinMode) "PINs did not match. Please restart Step 1." else "Patterns did not match. Please redraw."
+                        firstAttempt = ""
+                        pinText = ""
+                        setupStep = 0
+                        isErrorActive = true
+                        successMsg = null
+                    }
+                }
+            }
+            2 -> {
+                // Step 2: Set Protected Apps Lock (PIN)
+                if (setupStep == 0) {
+                    if (code.length >= 4) {
+                        firstAttempt = code
+                        pinText = ""
+                        setupStep = 1
+                        errorMsg = null
+                        successMsg = null
+                        isErrorActive = false
+                    } else {
+                        errorMsg = if (isPinMode) "PIN must be at least 4 digits" else "Connect at least 4 dots"
+                        isErrorActive = true
+                    }
+                } else {
+                    if (code == firstAttempt) {
+                        Prefs.setPin(code)
+                        successMsg = "Protected Apps Lock set successfully! ✓"
+                        errorMsg = null
+                        isErrorActive = false
+                        firstAttempt = ""
+                        pinText = ""
+                        setupStep = 0
+                        setupPhase = 0
+                        onUnlocked()
+                    } else {
+                        errorMsg = if (isPinMode) "PINs did not match. Please restart Step 2." else "Patterns did not match. Please redraw."
+                        firstAttempt = ""
+                        pinText = ""
+                        setupStep = 0
+                        isErrorActive = true
+                        successMsg = null
+                    }
+                }
+            }
+            else -> {
+                // FaceGuard entrance accepts ONLY the app lock
+                if (Prefs.checkAppLock(code)) {
+                    isErrorActive = false
+                    errorMsg = null
+                    onUnlocked()
+                } else {
+                    errorMsg = if (isPinMode) "Master PIN Incorrect!" else "Master Pattern Incorrect!"
+                    isErrorActive = true
+                    pinText = ""
+                }
+            }
+        }
+    }
 
     // Pulsing neon glow animation
     val infiniteTransition = rememberInfiniteTransition(label = "cyberGlow")
@@ -123,22 +219,32 @@ fun AppGateScreen(onUnlocked: () -> Unit) {
 
         Spacer(modifier = Modifier.height(20.dp))
 
+        val titleText = when (setupPhase) {
+            1 -> "STEP 1: SET APP LOCK"
+            2 -> "STEP 2: SET PROTECTED APPS LOCK"
+            else -> "PB SECURITY GATE"
+        }
+
         Text(
-            text = if (isSetup) "SET MASTER LOCK" else "PB SECURITY GATE",
+            text = titleText,
             fontSize = 17.sp,
             fontWeight = FontWeight.ExtraBold,
             color = Color.White,
             letterSpacing = 2.5.sp
         )
 
-        val promptSubtitle = if (isSetup) {
-            if (setupStep == 0) {
-                if (isPinMode) "Create Master PIN (4-6 digits)" else "Draw Master Pattern (connect 4+ dots)"
+        val promptSubtitle = when (setupPhase) {
+            1 -> if (setupStep == 0) {
+                if (isPinMode) "Create App Lock PIN (4-6 digits)" else "Draw App Lock Pattern (connect 4+ dots)"
             } else {
-                if (isPinMode) "Confirm Master PIN" else "Confirm Master Pattern"
+                if (isPinMode) "Confirm App Lock PIN" else "Confirm App Lock Pattern"
             }
-        } else {
-            if (isPinMode) "Enter Master PIN" else "Draw Master Pattern"
+            2 -> if (setupStep == 0) {
+                if (isPinMode) "Create Protected Apps PIN (4-6 digits)" else "Draw Protected Apps Pattern"
+            } else {
+                if (isPinMode) "Confirm Protected Apps PIN" else "Confirm Protected Apps Pattern"
+            }
+            else -> if (isPinMode) "Enter Master PIN" else "Draw Master Pattern"
         }
 
         Text(
@@ -152,7 +258,13 @@ fun AppGateScreen(onUnlocked: () -> Unit) {
             OutlinedTextField(
                 value = pinText,
                 onValueChange = { pinText = it.filter(Char::isDigit).take(6) },
-                label = { Text(if (isSetup && setupStep == 1) "Confirm PIN" else "Master PIN") },
+                label = {
+                    Text(
+                        if (setupPhase != 0) {
+                            if (setupStep == 0) "Create PIN" else "Confirm PIN"
+                        } else "Master PIN"
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(0.85f),
@@ -169,36 +281,7 @@ fun AppGateScreen(onUnlocked: () -> Unit) {
             Spacer(modifier = Modifier.height(12.dp))
 
             Button(
-                onClick = {
-                    if (isSetup) {
-                        if (setupStep == 0) {
-                            if (pinText.length >= 4) {
-                                firstAttempt = pinText
-                                pinText = ""
-                                setupStep = 1
-                                errorMsg = null
-                            } else {
-                                errorMsg = "PIN must be at least 4 digits"
-                            }
-                        } else {
-                            if (pinText == firstAttempt) {
-                                Prefs.setAppLock(pinText)
-                                onUnlocked()
-                            } else {
-                                errorMsg = "PINs did not match. Please restart setup."
-                                pinText = ""
-                                setupStep = 0
-                            }
-                        }
-                    } else {
-                        if (Prefs.checkAppLock(pinText) || Prefs.checkPin(pinText)) {
-                            onUnlocked()
-                        } else {
-                            errorMsg = "Master PIN Incorrect!"
-                            pinText = ""
-                        }
-                    }
-                },
+                onClick = { handleInput(pinText) },
                 modifier = Modifier.fillMaxWidth(0.85f),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -206,7 +289,14 @@ fun AppGateScreen(onUnlocked: () -> Unit) {
                     contentColor = Color.Black
                 )
             ) {
-                Text(if (isSetup) (if (setupStep == 0) "Next" else "Confirm & Save") else "Unlock FaceGuard", fontWeight = FontWeight.Bold)
+                Text(
+                    when (setupPhase) {
+                        1 -> if (setupStep == 0) "Next (Confirm App Lock)" else "Confirm & Next"
+                        2 -> if (setupStep == 0) "Next (Confirm PIN)" else "Confirm & Finish"
+                        else -> "Unlock FaceGuard"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
             }
         } else {
             // Interactive 3x3 Canvas Pattern Pad with cyber neon styling
@@ -218,38 +308,7 @@ fun AppGateScreen(onUnlocked: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 GatePatternPad(isError = isErrorActive) { patternCode ->
-                    if (isSetup) {
-                        if (setupStep == 0) {
-                            if (patternCode.length >= 4) {
-                                firstAttempt = patternCode
-                                setupStep = 1
-                                isErrorActive = false
-                                errorMsg = null
-                            } else {
-                                errorMsg = "Connect at least 4 dots"
-                                isErrorActive = true
-                            }
-                        } else {
-                            if (patternCode == firstAttempt) {
-                                Prefs.setAppLock(patternCode)
-                                isErrorActive = false
-                                onUnlocked()
-                            } else {
-                                errorMsg = "Patterns did not match. Please redraw."
-                                setupStep = 0
-                                isErrorActive = true
-                            }
-                        }
-                    } else {
-                        if (Prefs.checkAppLock(patternCode) || Prefs.checkPin(patternCode)) {
-                            isErrorActive = false
-                            errorMsg = null
-                            onUnlocked()
-                        } else {
-                            errorMsg = "Master Pattern Incorrect!"
-                            isErrorActive = true
-                        }
-                    }
+                    handleInput(patternCode)
                 }
             }
         }
@@ -266,21 +325,35 @@ fun AppGateScreen(onUnlocked: () -> Unit) {
             }
         }
 
+        AnimatedVisibility(visible = successMsg != null, enter = fadeIn(), exit = fadeOut()) {
+            successMsg?.let {
+                Text(
+                    text = it,
+                    color = Color(0xFF34C759),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(16.dp))
 
         OutlinedButton(
             onClick = {
                 isPinMode = !isPinMode
                 errorMsg = null
+                successMsg = null
                 isErrorActive = false
                 setupStep = 0
+                firstAttempt = ""
                 pinText = ""
             },
             shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.dp, Color(0xFF1B2436)),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF00E5FF))
         ) {
-            Text(if (isPinMode) "⚡ Switch to Master Pattern" else "🔢 Switch to Master PIN")
+            Text(if (isPinMode) "⚡ Switch to Pattern" else "🔢 Switch to PIN")
         }
     }
 }

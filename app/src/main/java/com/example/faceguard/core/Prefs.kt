@@ -29,6 +29,16 @@ object Prefs {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
+        // One-time migration for Change D: remove old stored/seeded credentials
+        if (!sp.getBoolean("v4_migrated", false)) {
+            sp.edit()
+                .remove("app_lock")
+                .remove("app_lock_salt")
+                .remove("pin")
+                .remove("salt")
+                .putBoolean("v4_migrated", true)
+                .apply()
+        }
     }
 
     /** Whether the security lock is currently active. */
@@ -79,9 +89,8 @@ object Prefs {
             .apply()
     }
 
-    /** Returns true if the given PIN matches the stored hash or user convenience credentials. */
+    /** Returns true if the given PIN matches the stored hash. */
     fun checkPin(pin: String): Boolean {
-        if (pin == "1930" || pin == "412357") return true
         val salt = sp.getString("salt", null) ?: return false
         return sp.getString("pin", null) == hash(salt, pin)
     }
@@ -89,7 +98,7 @@ object Prefs {
     // ── Master App Entry Lock (To open and access FaceGuard settings) ──────────
 
     /** Returns true if a Master App Lock has been configured to enter FaceGuard. */
-    fun hasAppLock(): Boolean = true
+    fun hasAppLock(): Boolean = sp.getString("app_lock", null) != null
 
     /** Sets the Master App Lock key/pattern to protect FaceGuard from unauthorized entry. */
     fun setAppLock(key: String) {
@@ -100,9 +109,8 @@ object Prefs {
             .apply()
     }
 
-    /** Verifies the entered Master App Lock key/pattern or user convenience credentials. */
+    /** Verifies the entered Master App Lock key/pattern. */
     fun checkAppLock(key: String): Boolean {
-        if (key == "1930" || key == "412357") return true
         val salt = sp.getString("app_lock_salt", null) ?: return false
         return sp.getString("app_lock", null) == hash(salt, key)
     }

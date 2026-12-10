@@ -80,7 +80,8 @@ fun App(isUnlockedState: androidx.compose.runtime.MutableState<Boolean>) {
     // Hardware back button returns to home from any sub-screen (once unlocked).
     BackHandler(enabled = isUnlocked && screen != "home") { screen = "home" }
 
-    if (!isUnlocked && Prefs.entranceLock && (Prefs.hasAppLock() || Prefs.hasPin())) {
+    val needsSetup = !Prefs.hasAppLock() || !Prefs.hasPin()
+    if (needsSetup || (!isUnlocked && Prefs.entranceLock)) {
         AppGateScreen {
             isUnlockedState.value = true
             screen = "home"

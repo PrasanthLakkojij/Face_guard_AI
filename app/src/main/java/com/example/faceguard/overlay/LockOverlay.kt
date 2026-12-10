@@ -139,7 +139,7 @@ class LockOverlay(private val svc: AccessibilityService) {
 
         // Custom 3x3 Cyber Pattern View
         val pView = PatternView(svc) { enteredPattern ->
-            if (Prefs.checkPin(enteredPattern) || Prefs.checkAppLock(enteredPattern)) {
+            if (Prefs.checkPin(enteredPattern)) {
                 Guard.pinUnlock()
             } else {
                 pinView?.setTextColor(Color.parseColor("#FF3B30"))
@@ -280,7 +280,7 @@ class LockOverlay(private val svc: AccessibilityService) {
         when (k) {
             "⌫" -> if (pin.isNotEmpty()) pin = pin.dropLast(1)
             "OK" -> {
-                if (Prefs.checkPin(pin) || Prefs.checkAppLock(pin)) {
+                if (Prefs.checkPin(pin)) {
                     Guard.pinUnlock()
                 } else {
                     pin = ""

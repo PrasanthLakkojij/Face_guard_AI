@@ -1,0 +1,2 @@
+﻿    topResumedActivity=ActivityRecord{1f7694d u0 com.google.android.dialer/com.android.dialer.incall.activity.ui.InCallActivity t5411}
+  mCurrentFocus=Window{9e8d4dc u0 com.google.android.dialer/com.android.dialer.incall.activity.ui.InCallActivity}

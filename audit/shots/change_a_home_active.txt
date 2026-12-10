@@ -1,0 +1,2 @@
+﻿    topResumedActivity=ActivityRecord{4a82809 u0 com.whatsapp/.calling.ui.VoipActivityV2 t5408}
+  mCurrentFocus=Window{92a0ab1 u0 com.whatsapp/com.whatsapp.calling.ui.VoipActivityV2}
